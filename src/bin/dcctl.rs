@@ -1,23 +1,25 @@
-//! `dcctl`: command-line control of display brightness, using the same backends as the
-//! tray app. Handy for scripts, Stream Deck buttons, scheduled tasks and so on.
+//! `dcctl`: the optional command-line companion of the DisplayControl tray app, using
+//! the same backends. For scripts, Stream Deck buttons, scheduled tasks and so on.
 
 use std::process::ExitCode;
 
 use display_control::app::{self, Command};
 use display_control::ddc::Ddc;
 use display_control::display::{self, Backend, Display, Status};
+use display_control::settings::Settings;
 use display_control::wmi::Wmi;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::Console::GetConsoleProcessList;
 
 const USAGE: &str = "\
-dcctl - display brightness from the command line (DisplayControl)
+dcctl - optional command-line tool for DisplayControl (for scripts and automation)
 
 USAGE:
     dcctl list                      List displays, how they are controlled and their brightness
     dcctl get  [-d N]               Print brightness (0-100)
     dcctl set  VALUE [-d N]         Set brightness to VALUE (0-100)
-    dcctl up   [AMOUNT] [-d N]      Raise brightness (default 5)
-    dcctl down [AMOUNT] [-d N]      Lower brightness (default 5)
+    dcctl up   [AMOUNT] [-d N]      Raise brightness (default: the step size from Settings)
+    dcctl down [AMOUNT] [-d N]      Lower brightness (default: the step size from Settings)
 
     dcctl open | settings | close   Show / hide the running tray app's flyout
     dcctl quit                      Exit the running tray app
@@ -29,8 +31,25 @@ HDR displays use the Windows \"SDR content brightness\" (0-100 = 80-480 nits).
 SDR external monitors use DDC/CI; built-in panels use Windows brightness.
 ";
 
+/// Shown when dcctl.exe is double-clicked instead of run from a terminal.
+const DOUBLE_CLICKED: &str = "\
+This is dcctl, the optional command-line tool of DisplayControl.
+
+To change brightness with the mouse or keyboard, run DisplayControl.exe instead:
+it lives in the notification area (bottom-right of the taskbar).
+
+dcctl is for scripts, Stream Deck buttons, scheduled tasks and similar, used from
+a terminal, for example:  dcctl set 50
+
+";
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() && own_console() {
+        print!("{DOUBLE_CLICKED}{USAGE}\nPress Enter to close.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+        return ExitCode::SUCCESS;
+    }
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
@@ -66,9 +85,9 @@ fn run(args: &[String]) -> Result<(), String> {
         ["list" | "ls"] => list(),
         ["get"] => get(only),
         ["set", v] => set(parse_value(v)?, only),
-        ["up"] => adjust(5, only),
+        ["up"] => adjust(Settings::load().step as i32, only),
         ["up", n] => adjust(parse_value(n)? as i32, only),
-        ["down"] => adjust(-5, only),
+        ["down"] => adjust(-(Settings::load().step as i32), only),
         ["down", n] => adjust(-(parse_value(n)? as i32), only),
         ["open"] => command(Command::Open),
         ["settings"] => command(Command::Settings),
@@ -76,6 +95,13 @@ fn run(args: &[String]) -> Result<(), String> {
         ["quit" | "exit"] => command(Command::Quit),
         _ => Err(format!("unknown command: {}\n\n{USAGE}", positional.join(" "))),
     }
+}
+
+/// True when this process is alone on its console, i.e. Windows opened a console window
+/// just for it (double-clicked in Explorer) rather than it running inside a terminal.
+fn own_console() -> bool {
+    let mut pids = [0u32; 2];
+    unsafe { GetConsoleProcessList(&mut pids) == 1 }
 }
 
 fn parse_value(s: &str) -> Result<u32, String> {

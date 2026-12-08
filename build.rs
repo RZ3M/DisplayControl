@@ -1,10 +1,16 @@
 fn main() {
     println!("cargo:rerun-if-changed=res/app.rc");
+    println!("cargo:rerun-if-changed=res/dcctl.rc");
     println!("cargo:rerun-if-changed=res/app.manifest");
     println!("cargo:rerun-if-changed=res/app.ico");
 
     // Icon, version info and the application manifest (Per-Monitor-V2 DPI awareness).
-    embed_resource::compile("res/app.rc", embed_resource::NONE)
+    // dcctl gets its own version info and no icon, so only the app people should run
+    // carries the app icon.
+    embed_resource::compile_for("res/app.rc", ["DisplayControl"], embed_resource::NONE)
+        .manifest_optional()
+        .unwrap();
+    embed_resource::compile_for("res/dcctl.rc", ["dcctl"], embed_resource::NONE)
         .manifest_optional()
         .unwrap();
 

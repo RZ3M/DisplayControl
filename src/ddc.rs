@@ -89,5 +89,5 @@ impl Drop for Ddc {
 }
 
 fn raw_to_percent(cur: u32, max: u32) -> u32 {
-    if max == 0 { 0 } else { ((cur * 100 + max / 2) / max).min(100) }
+    (cur * 100 + max / 2).checked_div(max).map_or(0, |v| v.min(100))
 }

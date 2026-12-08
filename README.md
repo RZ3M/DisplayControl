@@ -3,6 +3,11 @@
 A tiny Windows 11 tray app for changing display brightness quickly, including on **HDR monitors**,
 where Windows hides brightness behind *Settings › System › Display › HDR › SDR content brightness*.
 
+**[Download DisplayControl.exe](https://github.com/RZ3M/DisplayControl/releases/latest/download/DisplayControl.exe)**
+· [Website](https://rz3m.github.io/DisplayControl/) · [All releases](https://github.com/RZ3M/DisplayControl/releases)
+
+That one file is the whole app. There is no installer and nothing else to download.
+
 <p align="center">
   <img src="docs/flyout.png" alt="The brightness flyout above the taskbar" width="540"><br>
   <img src="docs/osd.png" alt="The on-screen indicator shown when a shortcut is pressed" width="312">
@@ -15,11 +20,13 @@ where Windows hides brightness behind *Settings › System › Display › HDR �
   - **Laptop panels** use the regular Windows brightness.
 - **Keyboard brightness keys** (the sun keys on many keyboards) control external and HDR monitors too.
 - **Global shortcuts** default to <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd>, and you can rebind them.
-- **Scroll on the tray icon** to change brightness without opening anything.
-- **Command-line tool** (`dcctl`) for scripts, AutoHotkey, Stream Deck and similar tools.
+- **Scroll on the tray icon** to change brightness without opening anything, and optionally
+  **show the brightness number on the icon** itself.
+- **Optional command-line tool** (`dcctl.exe`) for scripts, AutoHotkey, Stream Deck and similar
+  tools. Most people never need it.
 - **Very small footprint:** about 340 KB on disk with no dependencies, a working set under 1 MB when idle, and no polling. See [Performance](#performance).
 
-Windows 11 only. It follows your light/dark mode and accent colour.
+Windows 11 only. Its windows follow your Windows *app mode* (light or dark) and accent colour, and the tray icon follows the taskbar.
 
 ---
 
@@ -29,7 +36,7 @@ Windows 11 only. It follows your light/dark mode and accent colour.
 - [Install](#install)
 - [Using it](#using-it)
 - [Shortcuts and brightness keys](#shortcuts-and-brightness-keys)
-- [Command line: `dcctl`](#command-line-dcctl)
+- [Optional: command line (`dcctl`)](#optional-command-line-dcctl)
 - [How it works](#how-it-works)
 - [Performance](#performance)
 - [Building from source](#building-from-source)
@@ -58,16 +65,21 @@ keys itself, decides per display how its brightness should change, and lets you 
 
 ## Install
 
-1. Get `DisplayControl.exe` (and optionally `dcctl.exe`): [build them](#building-from-source), or
-   download them from the [Releases](https://github.com/RZ3M/DisplayControl/releases) page when a
-   release is available. There is no installer. Put the files anywhere, for example
-   `%LOCALAPPDATA%\Programs\DisplayControl\`.
+1. [Download `DisplayControl.exe`](https://github.com/RZ3M/DisplayControl/releases/latest/download/DisplayControl.exe)
+   from the latest release, or [build it](#building-from-source). There is no installer. Put it
+   anywhere, for example `%LOCALAPPDATA%\Programs\DisplayControl\`.
 2. Run `DisplayControl.exe`. A sun icon appears in the notification area.
+   (Windows SmartScreen may warn about an unrecognised app because the file isn't code-signed.
+   Choose *More info › Run anyway*.)
 3. **Pin the icon.** Windows 11 hides new tray icons in the overflow (^) menu. Drag it onto the
    taskbar, or turn it on in *Settings › Personalization › Taskbar › Other system tray icons*.
 4. Optional: right-click the icon and choose **Start with Windows**.
 
 It runs as a normal user, with no administrator rights and no services or drivers.
+
+> **Which file do I need?** Just `DisplayControl.exe`, the tray app. The releases also include
+> `dcctl.exe`, a separate [command-line tool](#optional-command-line-dcctl) for people who want
+> to change brightness from scripts. You can ignore it; the tray app doesn't use it.
 
 ## Using it
 
@@ -75,15 +87,17 @@ It runs as a normal user, with no administrator rights and no services or driver
 |---|---|
 | Click the tray icon | Open or close the flyout |
 | Drag a slider, or click on its track | Set that display's brightness |
-| Scroll the mouse wheel over the flyout | ±2 per notch (the slider under the pointer, otherwise the focused one) |
+| Scroll the mouse wheel over the flyout | One step per notch (the slider under the pointer, otherwise the focused one) |
 | <kbd>←</kbd> <kbd>→</kbd> / <kbd>↑</kbd> <kbd>↓</kbd> in the flyout | ±1 |
 | <kbd>Page Up</kbd> / <kbd>Page Down</kbd> in the flyout | ±10 |
 | <kbd>Home</kbd> / <kbd>End</kbd> in the flyout | 0 / 100 |
 | <kbd>Tab</kbd> in the flyout | Focus the next display |
 | <kbd>Esc</kbd>, or click elsewhere | Close the flyout |
-| Scroll the mouse wheel **on the tray icon** | ±2 per notch on the same displays as the shortcuts, with the on-screen indicator |
+| Scroll the mouse wheel **on the tray icon** | One step per notch on the same displays as the shortcuts, with the on-screen indicator |
 | Right-click the tray icon | Menu: Brightness, Settings, Display settings, Start with Windows, Exit |
-| Hover over the tray icon | Tooltip with each display's brightness |
+
+"One step" is the **Step size** from Settings, so the shortcuts, brightness keys and mouse wheel all
+move by the same amount. The arrow keys in the flyout always move by 1 for fine adjustment.
 
 Each display row shows what is being controlled:
 
@@ -104,11 +118,14 @@ Open it with the gear in the flyout, or right-click the tray icon and choose **S
 - **Shortcuts:** click a field and press the new combination.
   <kbd>Esc</kbd> cancels and <kbd>Backspace</kbd> clears. A shortcut shown in red is already taken
   by another app.
-- **Step size:** how much one shortcut or key press changes brightness (1–25, default 5).
+- **Step size:** how much one shortcut press, brightness-key press or mouse-wheel notch changes
+  brightness (1–25, default 5).
 - **Only the display under the pointer:** with several monitors, shortcuts and keys change only
   the display your mouse is on. Otherwise they change all of them.
 - **Keyboard brightness keys:** listen for the keyboard's own brightness keys.
 - **Scroll on the tray icon:** turns the mouse wheel over the icon on or off.
+- **Show brightness on the tray icon:** replaces the sun icon with the current brightness of
+  the display you changed last (the main display until you change one). Off by default.
 - **On-screen indicator:** shows the small brightness bar near the bottom of the screen after
   a shortcut, key or tray scroll.
 - **Start with Windows:** adds or removes `DisplayControl` under
@@ -135,17 +152,20 @@ leaves that panel alone and changes the external monitors.
 > and some keyboards need their vendor software to do it. If your keys don't do anything, bind a
 > shortcut instead (many keyboard tools can map a key to <kbd>F13</kbd>–<kbd>F24</kbd>).
 
-## Command line: `dcctl`
+## Optional: command line (`dcctl`)
 
-`dcctl.exe` is a small console tool. It doesn't need the tray app to be running, except for the
-flyout commands.
+**You don't need this to use DisplayControl.** `dcctl.exe` is a separate, optional console tool
+for scripting: AutoHotkey, Stream Deck, Task Scheduler, batch files and so on. Download it from
+the [Releases](https://github.com/RZ3M/DisplayControl/releases) page if you want it, and run it
+from a terminal (double-clicking it only shows its help). It doesn't need the tray app to be
+running, except for the flyout commands.
 
 ```text
 dcctl list                      List displays, how they are controlled and their brightness
 dcctl get  [-d N]               Print brightness (0-100)
 dcctl set  VALUE [-d N]         Set brightness to VALUE (0-100)
-dcctl up   [AMOUNT] [-d N]      Raise brightness (default 5)
-dcctl down [AMOUNT] [-d N]      Lower brightness (default 5)
+dcctl up   [AMOUNT] [-d N]      Raise brightness (default: the step size from Settings)
+dcctl down [AMOUNT] [-d N]      Lower brightness (default: the step size from Settings)
 
 dcctl open | settings | close   Show / hide the running tray app's flyout
 dcctl quit                      Exit the running tray app
@@ -162,7 +182,7 @@ dcctl quit                      Exit the running tray app
 > dcctl down 10 -d 1
 ```
 
-After a change, `dcctl` tells the running tray app, so its flyout and tooltip stay in sync.
+After a change, `dcctl` tells the running tray app, so its flyout and tray icon stay in sync.
 The exit code is 0 on success and 1 on any error. The error message goes to stderr.
 
 ## How it works
@@ -233,7 +253,7 @@ The goal was an app you can leave running permanently without ever noticing it.
 | | |
 |---|---|
 | `DisplayControl.exe` | ~340 KB, one file, static CRT, no runtime or DLLs to ship |
-| `dcctl.exe` | ~280 KB |
+| `dcctl.exe` (optional) | ~260 KB |
 | Idle memory | ~0.2–0.4 MB working set, ~2.4 MB private bytes |
 | While the flyout is open | ~10 MB working set (fonts and a back buffer), released again 3 s after it closes |
 | Idle CPU | 0. Everything is event-driven, with no polling and no timers while idle |
@@ -285,7 +305,7 @@ you want to change the icon.
 | Path | What it is |
 |---|---|
 | `src/main.rs` | Entry point of the tray app (GUI subsystem) |
-| `src/bin/dcctl.rs` | The command-line tool |
+| `src/bin/dcctl.rs` | The optional command-line tool |
 | `src/app.rs` | Main window, message loop, tray events, shortcuts, state |
 | `src/flyout.rs` | The flyout: layout, painting, mouse and keyboard handling |
 | `src/osd.rs` | The on-screen indicator |
@@ -298,7 +318,8 @@ you want to change the icon.
 | `src/gfx.rs` | Back buffer, anti-aliased shapes, text, icon rendering |
 | `src/theme.rs` | Light/dark palettes and the accent colour |
 | `src/settings.rs` | Settings in the registry, Start with Windows |
-| `res/` | Icon, application manifest, resource script |
+| `res/` | Icon, application manifest, resource scripts (`app.rc` for the app, `dcctl.rc` for the CLI) |
+| `docs/` | The project website (GitHub Pages) and the README screenshots |
 
 ## Troubleshooting
 
@@ -323,7 +344,7 @@ different one.
 ## Uninstall
 
 1. Right-click the tray icon and turn off **Start with Windows**, then choose **Exit**.
-2. Delete the executables.
+2. Delete `DisplayControl.exe` (and `dcctl.exe` if you downloaded it).
 3. Optionally delete the settings key `HKCU\Software\DisplayControl`.
 
 ## License

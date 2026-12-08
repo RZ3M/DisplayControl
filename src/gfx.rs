@@ -10,11 +10,11 @@ use std::mem::size_of;
 
 use windows::Win32::Foundation::{HWND, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::{
-    ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+    ABC, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
     CreateBitmap, CreateCompatibleDC, CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DIB_RGB_COLORS,
     DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject,
-    DrawTextW, FONT_QUALITY, GdiFlush, GetTextExtentPoint32W, HBITMAP, HDC, HFONT, HGDIOBJ, HMONITOR,
-    OUT_DEFAULT_PRECIS, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    DrawTextW, FONT_QUALITY, GdiFlush, GetCharABCWidthsW, GetTextExtentPoint32W, HBITMAP, HDC, HFONT, HGDIOBJ, HMONITOR,
+    OUT_DEFAULT_PRECIS, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT, TextOutW,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, HICON, ICONINFO};
@@ -234,9 +234,12 @@ impl Canvas {
         let mut buf = utf16(s);
         let mut rc = r;
         unsafe {
-            SelectObject(self.dc, font.into());
+            // The font is selected only for this call: a font left selected in a DC can't be
+            // deleted (DeleteObject fails silently), which would leak a GDI handle.
+            let old = SelectObject(self.dc, font.into());
             SetTextColor(self.dc, c.colorref());
             DrawTextW(self.dc, &mut buf, &mut rc, flags | DT_NOPREFIX);
+            SelectObject(self.dc, old);
         }
     }
 
@@ -247,8 +250,9 @@ impl Canvas {
         let buf = utf16(s);
         let mut size = SIZE::default();
         unsafe {
-            SelectObject(self.dc, font.into());
+            let old = SelectObject(self.dc, font.into());
             let _ = GetTextExtentPoint32W(self.dc, &buf, &mut size);
+            SelectObject(self.dc, old);
         }
         size.cx
     }
@@ -296,7 +300,159 @@ pub fn glyph_icon(glyph: char, size: i32, color: Rgb) -> Option<HICON> {
     unsafe {
         let _ = DeleteObject(font.into());
     }
+    coverage_icon(cv, color)
+}
 
+/// Renders the tray icon with a brightness value (0-100): a small sun, so the icon still
+/// says what it is, above the number, drawn as large as the space below allows.
+pub fn number_icon(value: u32, size: i32, color: Rgb) -> Option<HICON> {
+    let size = size.max(16);
+    let s = size as f32;
+    let text = utf16(&value.min(100).to_string());
+    let mut cv = Canvas::new(size, size)?;
+    cv.clear(Rgb(0, 0, 0));
+    // The sun takes the top ~40 %; at 24 px that is a 10 px sun over 13 px digits.
+    let hs = (s * 0.40).round();
+    let r = hs / 2.0;
+    let disc = r * 0.44;
+    let hw = (r * 0.13).max(0.6);
+    let gap = (r * 0.18).max(0.8);
+    sun(&mut cv, s / 2.0, r, disc, disc + gap + hw, r - hw, hw);
+    let top = hs as i32 + (s * 0.06).round().max(1.0) as i32;
+    fit_digits(&mut cv, &text, 0, top, size, size - top)?;
+    coverage_icon(cv, color)
+}
+/// Draws a sun in white: a disc of radius `disc` (0 for none) and eight round-capped rays
+/// whose cap centres run from radius `r0` to `r1`, `hw` half-width. Coverage from signed
+/// distances, so it stays smooth at any size.
+fn sun(cv: &mut Canvas, cx: f32, cy: f32, disc: f32, r0: f32, r1: f32, hw: f32) {
+    const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    const DIRS: [(f32, f32); 8] = [(1.0, 0.0), (D, D), (0.0, 1.0), (-D, D), (-1.0, 0.0), (-D, -D), (0.0, -1.0), (D, -D)];
+    let r0 = r0.min(r1);
+    let reach = r1 + hw + 1.0;
+    let (w, h) = (cv.w, cv.h);
+    let px = cv.pixels();
+    for y in ((cy - reach).floor() as i32).max(0)..((cy + reach).ceil() as i32).min(h) {
+        for x in ((cx - reach).floor() as i32).max(0)..((cx + reach).ceil() as i32).min(w) {
+            let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+            let mut d = if disc > 0.0 { (dx * dx + dy * dy).sqrt() - disc } else { f32::MAX };
+            for (ux, uy) in DIRS {
+                // Not f32::clamp: its panic message would link in float formatting (~20 KB).
+                let t = (dx * ux + dy * uy).max(r0).min(r1);
+                let (qx, qy) = (dx - ux * t, dy - uy * t);
+                d = d.min((qx * qx + qy * qy).sqrt() - hw);
+            }
+            let v = ((0.5 - d).clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+            let p = &mut px[(y * w + x) as usize];
+            if v > *p & 0xFF {
+                *p = 0xFF00_0000 | v << 16 | v << 8 | v;
+            }
+        }
+    }
+}
+
+/// Draws `text` (digits) in white, as large as fits in the `bw` × `bh` box at (`bx`, `by`),
+/// with its ink centred in the box.
+///
+/// Digits are placed by their ink (A/B/C glyph widths) with a small even gap, not by their
+/// advance widths: Segoe UI's digits are tabular, so "100" would otherwise be mostly air
+/// around the "1" and come out tiny. They are drawn on a scratch canvas big enough that
+/// nothing clips, then the ink is copied over: digits sit on the baseline, so no text box
+/// would centre them.
+fn fit_digits(cv: &mut Canvas, text: &[u16], bx: i32, by: i32, bw: i32, bh: i32) -> Option<()> {
+    let (bw, bh) = (bw.max(1), bh.max(1));
+    let big = 2 * bw.max(bh) + 8;
+    let mut work = Canvas::new(big, big)?;
+    // Digits are about 0.7 em tall: start there and shrink until the ink fits the box.
+    let mut px = (bh as f32 / 0.70).ceil();
+    loop {
+        let last = px <= 6.0;
+        let font = make_font(px, 600, TEXT_FONT, ANTIALIASED_QUALITY);
+        let gap = (px * 0.08).round().max(1.0) as i32;
+        let mut drawn = false;
+        unsafe {
+            let old = SelectObject(work.dc, font.into());
+            if let Some((_, xs)) = ink_layout(work.dc, text, gap).filter(|(w, _)| *w <= bw || last) {
+                work.clear(Rgb(0, 0, 0));
+                SetTextColor(work.dc, Rgb(255, 255, 255).colorref());
+                for (c, x) in text.iter().zip(xs) {
+                    let _ = TextOutW(work.dc, 4 + x, 4, &[*c]);
+                }
+                drawn = true;
+            }
+            SelectObject(work.dc, old);
+            let _ = DeleteObject(font.into());
+        }
+        if drawn {
+            let src = work.pixels();
+            let bounds = ink_bounds(src, big as usize);
+            let fits = bounds.is_some_and(|(l, t, r, b)| r - l < bw as usize && b - t < bh as usize);
+            if fits || last {
+                if let Some(b) = bounds {
+                    copy_ink(src, big as usize, b, cv, bx, by, bw, bh);
+                }
+                return Some(());
+            }
+        } else if last {
+            return Some(());
+        }
+        px -= 1.0;
+    }
+}
+
+/// Pen positions that put each character's ink `gap` pixels after the previous one's,
+/// and the total ink width. Uses the font selected into `dc`.
+unsafe fn ink_layout(dc: HDC, text: &[u16], gap: i32) -> Option<(i32, Vec<i32>)> {
+    let mut x = 0;
+    let mut xs = Vec::with_capacity(text.len());
+    for (i, &c) in text.iter().enumerate() {
+        let mut abc = ABC::default();
+        if !unsafe { GetCharABCWidthsW(dc, c as u32, c as u32, &mut abc) }.as_bool() {
+            return None;
+        }
+        if i > 0 {
+            x += gap;
+        }
+        xs.push(x - abc.abcA); // the pen goes A pixels left of where the ink starts
+        x += abc.abcB as i32;
+    }
+    Some((x, xs))
+}
+
+/// Bounding box (left, top, right, bottom, inclusive) of the non-black pixels of a square image.
+fn ink_bounds(src: &[u32], n: usize) -> Option<(usize, usize, usize, usize)> {
+    let inked = |p: &u32| p & 0x00FF_FFFF != 0;
+    let row = |y: usize| src[y * n..(y + 1) * n].iter().any(inked);
+    let col = |x: usize| (0..n).any(|y| inked(&src[y * n + x]));
+    let top = (0..n).find(|&y| row(y))?;
+    let bottom = (0..n).rfind(|&y| row(y))?;
+    let left = (0..n).find(|&x| col(x))?;
+    let right = (0..n).rfind(|&x| col(x))?;
+    Some((left, top, right, bottom))
+}
+
+/// Copies the `bounds` part of the square image `src` (`sn` wide) to the centre of the
+/// box at (`bx`, `by`), `bw` × `bh`, in `dst`, clipped to the box.
+#[allow(clippy::too_many_arguments)]
+fn copy_ink(src: &[u32], sn: usize, bounds: (usize, usize, usize, usize), dst: &mut Canvas, bx: i32, by: i32, bw: i32, bh: i32) {
+    let (l, t, r, b) = bounds;
+    let iw = (r - l + 1).min(bw as usize);
+    let ih = (b - t + 1).min(bh as usize);
+    let dx = (bx.max(0) as usize) + (bw as usize - iw) / 2;
+    let dy = (by.max(0) as usize) + (bh as usize - ih) / 2;
+    let dn = dst.w as usize;
+    let rows = dst.h as usize;
+    let out = dst.pixels();
+    for y in 0..ih.min(rows.saturating_sub(dy)) {
+        let w = iw.min(dn.saturating_sub(dx));
+        let s = (t + y) * sn + l;
+        let d = (dy + y) * dn + dx;
+        out[d..d + w].copy_from_slice(&src[s..s + w]);
+    }
+}
+/// Turns white-on-black text in `cv` into an alpha-blended icon of `color`.
+fn coverage_icon(mut cv: Canvas, color: Rgb) -> Option<HICON> {
+    let size = cv.w;
     // White-on-black grayscale coverage becomes the alpha channel (premultiplied).
     for p in cv.pixels().iter_mut() {
         let a = (*p >> 8) & 0xFF;

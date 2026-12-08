@@ -461,7 +461,7 @@ fn on_wheel(p: POINT, delta: i32) {
         let notches = s.fly.wheel / 120;
         s.fly.wheel -= notches * 120;
         if notches != 0 {
-            let v = (s.displays[i].value as i32 + notches * 2).clamp(0, 100) as u32;
+            let v = (s.displays[i].value as i32 + notches * s.settings.step as i32).clamp(0, 100) as u32;
             if app::set_value(s, i, v) {
                 s.fly.invalidate();
             }
@@ -564,6 +564,8 @@ enum Action {
     BeginCapture,
     EndCapture,
     BrightnessKeys,
+    TrayTip,
+    TrayIcon,
     Autostart,
     Quit,
 }
@@ -607,13 +609,19 @@ fn activate(s: &mut State, h: Hit) -> Action {
         }
         Hit::Toggle(2) => {
             st.tray_scroll = !st.tray_scroll;
-            saved(st)
+            st.save();
+            Action::TrayTip
         }
         Hit::Toggle(3) => {
             st.osd = !st.osd;
             saved(st)
         }
         Hit::Toggle(4) => Action::Autostart,
+        Hit::Toggle(5) => {
+            st.tray_number = !st.tray_number;
+            st.save();
+            Action::TrayIcon
+        }
         Hit::Quit => Action::Quit,
         _ => Action::None,
     }
@@ -641,6 +649,14 @@ fn perform(action: Action) {
         }
         Action::BrightnessKeys => {
             app::apply_brightness_keys();
+            redraw();
+        }
+        Action::TrayTip => {
+            app::apply_tray_tip();
+            redraw();
+        }
+        Action::TrayIcon => {
+            app::apply_tray_icon();
             redraw();
         }
         Action::Autostart => {
@@ -845,6 +861,7 @@ fn build_settings(p: &mut Painter, s: &State) -> f32 {
     y += 24.0;
     toggle_row(p, f, 1, "Keyboard brightness keys", st.brightness_keys, &mut y);
     toggle_row(p, f, 2, "Scroll on the tray icon", st.tray_scroll, &mut y);
+    toggle_row(p, f, 5, "Show brightness on the tray icon", st.tray_number, &mut y);
     toggle_row(p, f, 3, "On-screen indicator", st.osd, &mut y);
     toggle_row(p, f, 4, "Start with Windows", s.autostart, &mut y);
 

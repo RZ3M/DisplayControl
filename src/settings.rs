@@ -47,7 +47,7 @@ impl Hotkey {
 pub struct Settings {
     pub up: Hotkey,
     pub down: Hotkey,
-    /// Percentage points per shortcut press (1..=25).
+    /// Percentage points per shortcut press, brightness-key press and mouse-wheel notch (1..=25).
     pub step: u32,
     /// Shortcuts only change the display under the mouse pointer (otherwise: all displays).
     pub pointer_only: bool,
@@ -55,6 +55,8 @@ pub struct Settings {
     pub brightness_keys: bool,
     /// Mouse wheel over the tray icon changes brightness.
     pub tray_scroll: bool,
+    /// Draw the brightness value as the tray icon instead of the sun symbol.
+    pub tray_number: bool,
     /// Show the small on-screen indicator when brightness changes from a shortcut.
     pub osd: bool,
 }
@@ -68,6 +70,7 @@ impl Default for Settings {
             pointer_only: false,
             brightness_keys: true,
             tray_scroll: true,
+            tray_number: false,
             osd: true,
         }
     }
@@ -136,6 +139,7 @@ impl Settings {
             pointer_only: b(w!("PointerOnly"), d.pointer_only),
             brightness_keys: b(w!("BrightnessKeys"), d.brightness_keys),
             tray_scroll: b(w!("TrayScroll"), d.tray_scroll),
+            tray_number: b(w!("TrayNumber"), d.tray_number),
             osd: b(w!("Osd"), d.osd),
         }
     }
@@ -147,6 +151,7 @@ impl Settings {
         set_dword(w!("PointerOnly"), self.pointer_only as u32);
         set_dword(w!("BrightnessKeys"), self.brightness_keys as u32);
         set_dword(w!("TrayScroll"), self.tray_scroll as u32);
+        set_dword(w!("TrayNumber"), self.tray_number as u32);
         set_dword(w!("Osd"), self.osd as u32);
     }
 }

@@ -8,7 +8,6 @@
 //! of `with`, so state is never borrowed twice.
 
 use std::cell::RefCell;
-use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -44,6 +43,8 @@ use crate::worker::{self, Kind};
 pub const MAIN_CLASS: PCWSTR = w!("DisplayControl.Main");
 /// wParam = [`Command`]; sent by a second instance or by `dcctl`.
 pub const MSG_COMMAND: u32 = WM_APP + 3;
+/// Posted (at most once until handled) when the number in the tray icon may need redrawing.
+const MSG_ICON: u32 = WM_APP + 8;
 
 /// `NIN_SELECT | NINF_KEY`: the icon was activated with the keyboard.
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
@@ -52,7 +53,6 @@ const HOTKEY_UP: i32 = 1;
 const HOTKEY_DOWN: i32 = 2;
 
 const T_REENUM: usize = 1;
-const T_TIP: usize = 2;
 const T_REPEAT: usize = 3;
 const T_TRIM: usize = 4;
 const T_HOVER: usize = 5;
@@ -88,6 +88,12 @@ pub struct State {
     pub osd: Osd,
     last_enum: u64,
     tray_icon: Option<HICON>,
+    /// The number drawn in the tray icon (None: the sun symbol).
+    icon_value: Option<u32>,
+    /// MSG_ICON is queued.
+    icon_pending: bool,
+    /// The display whose value the tray icon shows: the one changed last.
+    icon_path: String,
     /// Held brightness key: +1 / -1, or 0.
     repeat: i32,
     repeat_until: u64,
@@ -188,6 +194,9 @@ pub fn run() -> i32 {
             osd: Osd::create(hinst, &theme),
             last_enum: 0,
             tray_icon: None,
+            icon_value: None,
+            icon_pending: false,
+            icon_path: String::new(),
             repeat: 0,
             repeat_until: 0,
             wheel: 0,
@@ -196,7 +205,7 @@ pub fn run() -> i32 {
 
         worker::set_notify(main);
         with(refresh_displays);
-        update_tray_icon(true);
+        update_tray_icon(IconUpdate::Add);
         apply_hotkeys();
         apply_brightness_keys();
         schedule_trim();
@@ -243,7 +252,12 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     }
                 });
                 flyout::redraw();
-                schedule_tip(hwnd);
+                update_tray_icon(IconUpdate::IfChanged);
+                LRESULT(0)
+            }
+            MSG_ICON => {
+                with(|s| s.icon_pending = false);
+                update_tray_icon(IconUpdate::IfChanged);
                 LRESULT(0)
             }
             MSG_COMMAND => {
@@ -290,7 +304,7 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
             m if m != 0 && m == TASKBAR_CREATED.load(Relaxed) => {
                 // Explorer restarted: put the icon back.
-                update_tray_icon(true);
+                update_tray_icon(IconUpdate::Add);
                 LRESULT(0)
             }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
@@ -345,7 +359,6 @@ fn on_command(cmd: usize) {
             with(refresh_displays);
             worker::refresh_all();
             flyout::relayout();
-            schedule_tip(main_hwnd());
         }
         _ => {}
     }
@@ -358,13 +371,7 @@ fn on_timer(hwnd: HWND, id: usize) {
                 let _ = KillTimer(Some(hwnd), T_REENUM);
                 with(refresh_displays);
                 flyout::relayout();
-                update_tray_icon(false);
-                schedule_tip(hwnd);
-            }
-            T_TIP => {
-                let _ = KillTimer(Some(hwnd), T_TIP);
-                let tip = with(|s| tip_text(s));
-                tray::set_tip(hwnd, &tip);
+                update_tray_icon(IconUpdate::Redraw); // the taskbar's DPI may have changed
             }
             T_REPEAT => {
                 let dir = with(|s| if tick() < s.repeat_until { s.repeat } else { 0 });
@@ -425,6 +432,7 @@ pub fn refresh_displays(s: &mut State) {
     s.displays = list;
     s.last_enum = tick();
     s.fly.clamp_focus(s.displays.len());
+    request_icon(s); // values may have changed elsewhere (Settings app, dcctl, HDR toggled)
 }
 
 /// Copies the worker's view of a DDC/CI or built-in display into `d`.
@@ -474,8 +482,24 @@ pub fn set_value(s: &mut State, i: usize, value: u32) -> bool {
         }
         Backend::Ddc | Backend::Internal => worker::set(&d.path, value),
     }
-    schedule_tip(s.main);
+    if s.settings.tray_number {
+        if s.icon_path != d.path {
+            s.icon_path.clone_from(&d.path);
+        }
+        request_icon(s);
+    }
     true
+}
+
+/// Queues one tray-icon update (when the number is shown); repeated calls before it runs
+/// collapse into that one, so fast scrolling redraws the icon at most once per message.
+fn request_icon(s: &mut State) {
+    if s.settings.tray_number && !s.icon_pending {
+        s.icon_pending = true;
+        unsafe {
+            let _ = PostMessageW(Some(s.main), MSG_ICON, WPARAM(0), LPARAM(0));
+        }
+    }
 }
 
 fn cursor_monitor() -> HMONITOR {
@@ -559,57 +583,97 @@ fn on_brightness_key(hwnd: HWND, key: BrightnessKey) {
 }
 
 fn on_tray_wheel(delta: i32) {
-    let notches = with(|s| {
+    let amount = with(|s| {
         s.wheel += delta;
-        let n = s.wheel / 120;
+        let n = s.wheel / 120; // whole notches; touchpads send fractions
         s.wheel -= n * 120;
-        n
+        n * s.settings.step as i32
     });
-    if notches != 0 {
-        adjust(notches * 2, Source::Wheel);
+    if amount != 0 {
+        adjust(amount, Source::Wheel);
     }
 }
 
 // ---- Tray --------------------------------------------------------------------------------
 
-fn tip_text(s: &State) -> String {
-    let mut t = String::from("Brightness");
-    for d in &s.displays {
-        let _ = match d.status {
-            Status::Ready => write!(t, "\n{}: {}%", d.name, d.value),
-            Status::Probing => write!(t, "\n{}: checking…", d.name),
-            Status::Unsupported => write!(t, "\n{}: not adjustable", d.name),
-        };
-    }
-    t
+/// The icon's tooltip. Deliberately static: a live value would cost a cross-process call
+/// to Explorer on every brightness step (and lagged behind while scrolling). The flyout
+/// and the on-screen indicator show the value instead.
+fn tray_tip(scroll: bool) -> &'static str {
+    if scroll { "DisplayControl\nClick or scroll to change brightness" } else { "DisplayControl\nClick to change brightness" }
 }
 
-fn schedule_tip(hwnd: HWND) {
-    unsafe {
-        SetTimer(Some(hwnd), T_TIP, 300, None);
-    }
+/// Re-applies the tooltip after the "Scroll on the tray icon" setting changed.
+pub fn apply_tray_tip() {
+    let (main, scroll) = with(|s| (s.main, s.settings.tray_scroll));
+    tray::set_tip(main, tray_tip(scroll));
 }
 
-/// (Re)creates the tray icon for the current theme and DPI. `add` = (re)register it.
-fn update_tray_icon(add: bool) {
-    let (main, dark, tip) = with(|s| (s.main, s.theme.dark, tip_text(s)));
+/// The number the tray icon should show, or None for the sun symbol: the value of the
+/// display changed last, else of the primary display, else of the first adjustable one.
+fn icon_number(s: &State) -> Option<u32> {
+    if !s.settings.tray_number {
+        return None;
+    }
+    let ready = || s.displays.iter().filter(|d| d.status == Status::Ready);
+    let primary = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+    ready()
+        .find(|d| d.path == s.icon_path)
+        .or_else(|| ready().find(|d| d.hmon == primary))
+        .or_else(|| ready().next())
+        .map(|d| d.value)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IconUpdate {
+    /// Register the icon with the shell (start-up, Explorer restarted).
+    Add,
+    /// Re-render it (theme or DPI changed).
+    Redraw,
+    /// Re-render only if the number it shows changed.
+    IfChanged,
+}
+
+/// Renders the tray icon (sun symbol or number) for the current theme and DPI.
+fn update_tray_icon(mode: IconUpdate) {
+    let (main, dark, scroll, number, skip) = with(|s| {
+        let n = icon_number(s);
+        let skip = mode == IconUpdate::IfChanged && s.tray_icon.is_some() && s.icon_value == n;
+        (s.main, s.theme.taskbar_dark, s.settings.tray_scroll, n, skip)
+    });
+    if skip {
+        return;
+    }
     let size = unsafe {
         let primary = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
         let dpi = (gfx::monitor_scale(primary) * 96.0).round() as u32;
         GetSystemMetricsForDpi(SM_CXSMICON, dpi)
     };
     let color = if dark { Rgb(255, 255, 255) } else { Rgb(0x1A, 0x1A, 0x1A) };
-    let Some(icon) = gfx::glyph_icon(GLYPH_BRIGHTNESS, size, color) else { return };
-    if add {
-        tray::add(main, icon, &tip);
+    let icon = match number {
+        Some(v) => gfx::number_icon(v, size, color),
+        None => gfx::glyph_icon(GLYPH_BRIGHTNESS, size, color),
+    };
+    let Some(icon) = icon else { return };
+    if mode == IconUpdate::Add {
+        tray::add(main, icon, tray_tip(scroll));
     } else {
         tray::set_icon(main, icon);
     }
-    if let Some(old) = with(|s| s.tray_icon.replace(icon)) {
+    let old = with(|s| {
+        s.icon_value = number;
+        s.tray_icon.replace(icon)
+    });
+    if let Some(old) = old {
         unsafe {
             let _ = DestroyIcon(old);
         }
     }
+}
+
+/// Re-applies the tray icon after the "Show brightness on the tray icon" setting changed.
+pub fn apply_tray_icon() {
+    update_tray_icon(IconUpdate::IfChanged);
 }
 
 fn apply_theme() {
@@ -619,11 +683,11 @@ fn apply_theme() {
     });
     gfx::style_popup(fly, theme.dark, theme.border);
     gfx::style_popup(osd, theme.dark, theme.border);
-    update_tray_icon(false);
+    update_tray_icon(IconUpdate::Redraw);
     flyout::redraw();
 }
 
-/// Uses the dark or light context-menu style to match the taskbar.
+/// Uses the dark or light context-menu style to match the app mode.
 fn set_menu_theme(dark: bool) {
     // uxtheme ordinals 135 (SetPreferredAppMode) and 136 (FlushMenuThemes); stable since 1903.
     type SetPreferredAppMode = unsafe extern "system" fn(i32) -> i32;

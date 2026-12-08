@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DisplayControl: brightness control for Windows 11, including HDR monitors</title>
+<meta name="description" content="A tiny, free and open-source Windows 11 tray app to change display brightness quickly: HDR monitors (SDR content brightness), external monitors over DDC/CI and laptop screens. Brightness keys and custom shortcuts.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="DisplayControl">
+<meta property="og:description" content="Brightness control from the Windows 11 tray, including HDR monitors. Tiny, free and open source.">
+<meta property="og:image" content="https://rz3m.github.io/DisplayControl/flyout.png">
+<link rel="icon" type="image/png" href="icon.png">
+<style>
+  :root {
+    --bg: #f3f3f3; --card: #ffffff; --text: #1a1a1a; --muted: #5c5c5c; --line: #e5e5e5;
+    --accent: #005fb8; --accent-hover: #0067c0; --on-accent: #ffffff;
+    --shade: rgba(0, 0, 0, .06); --panel: #e8e8e8; --shadow: rgba(0, 0, 0, .18);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1c; --card: #272727; --text: #f3f3f3; --muted: #a8a8a8; --line: #383838;
+      --accent: #4cc2ff; --accent-hover: #6ccbff; --on-accent: #000000;
+      --shade: rgba(0, 0, 0, .3); --panel: #141414; --shadow: rgba(0, 0, 0, .6);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 64px 24px 40px; }
+  a { color: var(--accent); }
+  a:focus-visible, .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+
+  header { text-align: center; }
+  header img { width: 72px; height: 72px; }
+  h1 {
+    margin: 16px 0 8px; font: 600 44px/1.1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    letter-spacing: -.02em;
+  }
+  .tagline { margin: 0 auto; max-width: 560px; font-size: 19px; color: var(--muted); }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin: 32px 0 12px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 10px; padding: 12px 22px; border-radius: 8px;
+    font-weight: 600; text-decoration: none; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); transition: background .12s;
+  }
+  .btn:hover { background: var(--line); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+  .meta { text-align: center; color: var(--muted); font-size: 14px; margin: 0; }
+
+  .shot {
+    margin: 48px auto 0; padding: 36px 24px 28px; border-radius: 12px; text-align: center;
+    background: var(--panel); border: 1px solid var(--line);
+  }
+  .shot img { max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 8px 28px var(--shadow); }
+  .shot picture + br + picture img { margin-top: 20px; }
+
+  h2 { font-size: 24px; margin: 56px 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 4px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  ol { padding-left: 22px; }
+  ol li { margin: 6px 0; }
+  .note {
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    padding: 16px 20px; color: var(--muted); font-size: 15px;
+  }
+  .note p { margin: 0; }
+  .note p + p { margin-top: 8px; }
+  code { font: 14px "Cascadia Mono", Consolas, monospace; background: var(--shade); padding: 1px 5px; border-radius: 4px; }
+  kbd { font: 13px "Segoe UI", system-ui, sans-serif; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; }
+
+  footer { text-align: center; color: var(--muted); font-size: 14px; margin-top: 64px; }
+  footer a { color: inherit; }
+  @media (max-width: 520px) { h1 { font-size: 36px; } main { padding-top: 40px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.png" alt="" width="72" height="72">
+    <h1>DisplayControl</h1>
+    <p class="tagline">Change your screen's brightness from the Windows&nbsp;11 tray, including on HDR monitors, where Windows has no brightness slider.</p>
+  </header>
+
+  <div class="actions">
+    <a class="btn primary" href="https://github.com/RZ3M/DisplayControl/releases/latest/download/DisplayControl.exe">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1zM5 19h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2z"/></svg>
+      Download for Windows
+    </a>
+    <a class="btn" href="https://github.com/RZ3M/DisplayControl">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      View source on GitHub
+    </a>
+  </div>
+  <p class="meta" id="meta">Windows 11 · one small .exe, no installer · free and open source (MIT)</p>
+
+  <div class="shot">
+    <picture>
+      <source srcset="flyout-light.png" media="(prefers-color-scheme: light)">
+      <img src="flyout.png" width="540" height="201" alt="The DisplayControl flyout: a brightness slider for an HDR monitor">
+    </picture>
+    <br>
+    <picture>
+      <source srcset="osd-light.png" media="(prefers-color-scheme: light)">
+      <img src="osd.png" width="312" height="72" alt="The on-screen brightness indicator">
+    </picture>
+  </div>
+
+  <h2>What it does</h2>
+  <div class="grid">
+    <div class="card"><h3>HDR monitors</h3><p>Controls the same <em>SDR content brightness</em> setting as Windows Settings, instantly, without opening Settings.</p></div>
+    <div class="card"><h3>External monitors</h3><p>SDR monitors are dimmed through DDC/CI, which changes the monitor's own backlight.</p></div>
+    <div class="card"><h3>Laptop screens</h3><p>Built-in panels use the normal Windows brightness, so everything is in one place.</p></div>
+    <div class="card"><h3>Brightness keys</h3><p>The sun keys on your keyboard work on external and HDR monitors too.</p></div>
+    <div class="card"><h3>Your own shortcuts</h3><p>Bind any key combination, or scroll on the tray icon. It can show the brightness number on the icon.</p></div>
+    <div class="card"><h3>Tiny and fast</h3><p>About 340&nbsp;KB, under 1&nbsp;MB of memory when idle and no CPU use. Follows your light/dark mode.</p></div>
+  </div>
+
+  <h2>Get started</h2>
+  <ol>
+    <li><a href="https://github.com/RZ3M/DisplayControl/releases/latest/download/DisplayControl.exe">Download <code>DisplayControl.exe</code></a> and put it anywhere you like. That one file is the whole app.</li>
+    <li>Run it. A sun icon appears in the notification area. If Windows SmartScreen warns about an unrecognised app, choose <em>More info</em> › <em>Run anyway</em> (the app isn't code-signed).</li>
+    <li>Pin the icon: Windows&nbsp;11 hides new icons behind the <kbd>^</kbd> arrow, so drag it onto the taskbar.</li>
+    <li>Click the icon to change brightness. Right-click it for Settings and <em>Start with Windows</em>.</li>
+  </ol>
+
+  <div class="note">
+    <p><strong>Want to script it?</strong> There's an optional command-line tool, <code>dcctl.exe</code>, for AutoHotkey, Stream Deck, batch files and similar. Most people don't need it. Get it from the <a href="https://github.com/RZ3M/DisplayControl/releases/latest">releases page</a>; usage is in the <a href="https://github.com/RZ3M/DisplayControl#optional-command-line-dcctl">README</a>.</p>
+  </div>
+
+  <footer>
+    <a href="https://github.com/RZ3M/DisplayControl">Source</a> ·
+    <a href="https://github.com/RZ3M/DisplayControl/releases">Releases</a> ·
+    <a href="https://github.com/RZ3M/DisplayControl#readme">Documentation</a> ·
+    <a href="https://github.com/RZ3M/DisplayControl/issues">Report a problem</a><br>
+    MIT License · Made by <a href="https://github.com/RZ3M">RZ3M</a>
+  </footer>
+</main>
+<script>
+  // Show the latest version and download size under the buttons. Optional: the page works without it.
+  fetch("https://api.github.com/repos/RZ3M/DisplayControl/releases/latest")
+    .then(r => r.ok ? r.json() : Promise.reject())
+    .then(rel => {
+      const exe = (rel.assets || []).find(a => a.name === "DisplayControl.exe");
+      const size = exe ? " · " + Math.round(exe.size / 1024) + " KB" : "";
+      document.getElementById("meta").textContent =
+        "Version " + rel.tag_name.replace(/^v/, "") + size + " · Windows 11 · no installer · free and open source (MIT)";
+    })
+    .catch(() => {});
+</script>
+</body>
+</html>

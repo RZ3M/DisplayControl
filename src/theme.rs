@@ -1,5 +1,5 @@
-//! Colors that match the Windows 11 Quick Settings flyout, following the
-//! system (taskbar) light/dark mode and the user's accent color.
+//! Colors that match the Windows 11 Quick Settings flyout, following the user's
+//! light/dark app mode and accent color.
 
 use windows::Win32::Foundation::COLORREF;
 use windows::core::w;
@@ -26,7 +26,11 @@ impl Rgb {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Theme {
+    /// The app's own windows (flyout, settings, indicator, menu) are dark: follows
+    /// *Settings › Personalization › Colors › Choose your default app mode*.
     pub dark: bool,
+    /// The taskbar is dark (*Choose your default Windows mode*), so the tray icon is white.
+    pub taskbar_dark: bool,
     pub bg: Rgb,
     pub footer: Rgb,
     pub border: Rgb,
@@ -49,9 +53,14 @@ const PERSONALIZE: windows::core::PCWSTR =
     w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
 const ACCENT: windows::core::PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent");
 
-/// Whether the taskbar / Start / Quick Settings use the light theme.
-pub fn system_light() -> bool {
+/// Whether the taskbar / Start / Quick Settings use the light theme ("Windows mode").
+fn system_light() -> bool {
     get_dword(PERSONALIZE, w!("SystemUsesLightTheme")).is_some_and(|v| v != 0)
+}
+
+/// Whether apps use the light theme ("app mode"). Windows treats a missing value as light.
+fn apps_light() -> bool {
+    get_dword(PERSONALIZE, w!("AppsUseLightTheme")).is_none_or(|v| v != 0)
 }
 
 /// Windows 11 uses AccentLight2 for controls in dark mode and AccentDark1 in light mode.
@@ -66,11 +75,13 @@ fn accent(dark: bool) -> Rgb {
 
 impl Theme {
     pub fn load() -> Theme {
-        let dark = !system_light();
+        let dark = !apps_light();
+        let taskbar_dark = !system_light();
         let accent = accent(dark);
         if dark {
             Theme {
                 dark,
+                taskbar_dark,
                 bg: Rgb::hex(0x242424),
                 footer: Rgb::hex(0x1C1C1C),
                 border: Rgb::hex(0x3A3A3A),
@@ -90,6 +101,7 @@ impl Theme {
         } else {
             Theme {
                 dark,
+                taskbar_dark,
                 bg: Rgb::hex(0xF3F3F3),
                 footer: Rgb::hex(0xEAEAEA),
                 border: Rgb::hex(0xD4D4D4),

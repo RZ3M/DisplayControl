@@ -1,5 +1,6 @@
 # Generates res/app.ico: the Segoe Fluent Icons "Brightness" glyph on a rounded,
-# blue gradient tile, at every size Windows asks for (PNG-compressed entries).
+# dark grey tile (the Windows 11 dark-mode surface colours), at every size Windows asks for
+# (PNG-compressed entries).
 # Run from the repository root:  powershell -File tools/make-icon.ps1
 
 Add-Type -AssemblyName System.Drawing
@@ -26,10 +27,12 @@ foreach ($s in $sizes) {
     $path.AddArc($rect.Right - $d, $rect.Bottom - $d, $d, $d, 0, 90)
     $path.AddArc($rect.X, $rect.Bottom - $d, $d, $d, 90, 90)
     $path.CloseFigure()
-    $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect,
-        ([System.Drawing.Color]::FromArgb(255, 0x4C, 0xC2, 0xFF)),
-        ([System.Drawing.Color]::FromArgb(255, 0x00, 0x5F, 0xB8)), 45.0
+    $brush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 0x20, 0x20, 0x20))
     $g.FillPath($brush, $path)
+    # A hairline edge so the tile still reads on dark backgrounds.
+    $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 0x45, 0x45, 0x45)), ([Math]::Max(1.0, $s / 48))
+    $g.DrawPath($pen, $path)
+    $pen.Dispose()
 
     # Sun glyph
     $font = New-Object System.Drawing.Font 'Segoe Fluent Icons', ($s * 0.58), ([System.Drawing.FontStyle]::Regular), ([System.Drawing.GraphicsUnit]::Pixel)
