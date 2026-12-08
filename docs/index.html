@@ -146,7 +146,8 @@
 </main>
 <script>
   // Show the latest version and download size under the buttons. Optional: the page works without it.
-  fetch("https://api.github.com/repos/RZ3M/DisplayControl/releases/latest")
+  // "no-cache" revalidates (a cheap 304 when nothing changed), so a new release shows up at once.
+  fetch("https://api.github.com/repos/RZ3M/DisplayControl/releases/latest", { cache: "no-cache" })
     .then(r => r.ok ? r.json() : Promise.reject())
     .then(rel => {
       const exe = (rel.assets || []).find(a => a.name === "DisplayControl.exe");
