@@ -1,5 +1,5 @@
-//! Colors that match the Windows 11 Quick Settings flyout, following the user's
-//! light/dark app mode and accent color.
+//! Colors that match the Windows 11 Quick Settings flyout: light or dark as chosen in
+//! the app's settings, with the user's accent color.
 
 use windows::Win32::Foundation::COLORREF;
 use windows::core::w;
@@ -26,8 +26,7 @@ impl Rgb {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Theme {
-    /// The app's own windows (flyout, settings, indicator, menu) are dark: follows
-    /// *Settings › Personalization › Colors › Choose your default app mode*.
+    /// The app's own windows (flyout, settings, indicator, menu) are dark.
     pub dark: bool,
     /// The taskbar is dark (*Choose your default Windows mode*), so the tray icon is white.
     pub taskbar_dark: bool,
@@ -58,10 +57,6 @@ fn system_light() -> bool {
     get_dword(PERSONALIZE, w!("SystemUsesLightTheme")).is_some_and(|v| v != 0)
 }
 
-/// Whether apps use the light theme ("app mode"). Windows treats a missing value as light.
-fn apps_light() -> bool {
-    get_dword(PERSONALIZE, w!("AppsUseLightTheme")).is_none_or(|v| v != 0)
-}
 
 /// Windows 11 uses AccentLight2 for controls in dark mode and AccentDark1 in light mode.
 fn accent(dark: bool) -> Rgb {
@@ -74,8 +69,8 @@ fn accent(dark: bool) -> Rgb {
 }
 
 impl Theme {
-    pub fn load() -> Theme {
-        let dark = !apps_light();
+    /// `dark` is the app's own setting; only the tray icon follows the taskbar.
+    pub fn load(dark: bool) -> Theme {
         let taskbar_dark = !system_light();
         let accent = accent(dark);
         if dark {

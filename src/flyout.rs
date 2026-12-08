@@ -566,6 +566,7 @@ enum Action {
     BrightnessKeys,
     TrayTip,
     TrayIcon,
+    Theme,
     Autostart,
     Quit,
 }
@@ -622,6 +623,11 @@ fn activate(s: &mut State, h: Hit) -> Action {
             st.save();
             Action::TrayIcon
         }
+        Hit::Toggle(6) => {
+            st.dark = !st.dark;
+            st.save();
+            Action::Theme
+        }
         Hit::Quit => Action::Quit,
         _ => Action::None,
     }
@@ -659,6 +665,7 @@ fn perform(action: Action) {
             app::apply_tray_icon();
             redraw();
         }
+        Action::Theme => app::apply_theme(), // also repaints the flyout
         Action::Autostart => {
             app::toggle_autostart();
             redraw();
@@ -859,6 +866,7 @@ fn build_settings(p: &mut Painter, s: &State) -> f32 {
     y += 6.0;
     p.text(Font::Caption, "General", PAD, y, W - PAD, y + 20.0, t.text2, LINE);
     y += 24.0;
+    toggle_row(p, f, 6, "Dark mode", st.dark, &mut y);
     toggle_row(p, f, 1, "Keyboard brightness keys", st.brightness_keys, &mut y);
     toggle_row(p, f, 2, "Scroll on the tray icon", st.tray_scroll, &mut y);
     toggle_row(p, f, 5, "Show brightness on the tray icon", st.tray_number, &mut y);

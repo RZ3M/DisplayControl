@@ -43,6 +43,7 @@ impl Hotkey {
     }
 }
 
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub up: Hotkey,
@@ -55,10 +56,13 @@ pub struct Settings {
     pub brightness_keys: bool,
     /// Mouse wheel over the tray icon changes brightness.
     pub tray_scroll: bool,
-    /// Draw the brightness value as the tray icon instead of the sun symbol.
+    /// Draw the brightness value (under a small sun) as the tray icon instead of the sun symbol.
     pub tray_number: bool,
     /// Show the small on-screen indicator when brightness changes from a shortcut.
     pub osd: bool,
+    /// Dark flyout, settings page, indicator and menu (otherwise light). Independent of the
+    /// Windows light/dark settings, which can differ between the taskbar and apps.
+    pub dark: bool,
 }
 
 impl Default for Settings {
@@ -72,6 +76,7 @@ impl Default for Settings {
             tray_scroll: true,
             tray_number: false,
             osd: true,
+            dark: true,
         }
     }
 }
@@ -141,6 +146,7 @@ impl Settings {
             tray_scroll: b(w!("TrayScroll"), d.tray_scroll),
             tray_number: b(w!("TrayNumber"), d.tray_number),
             osd: b(w!("Osd"), d.osd),
+            dark: b(w!("DarkMode"), d.dark),
         }
     }
 
@@ -153,6 +159,7 @@ impl Settings {
         set_dword(w!("TrayScroll"), self.tray_scroll as u32);
         set_dword(w!("TrayNumber"), self.tray_number as u32);
         set_dword(w!("Osd"), self.osd as u32);
+        set_dword(w!("DarkMode"), self.dark as u32);
     }
 }
 

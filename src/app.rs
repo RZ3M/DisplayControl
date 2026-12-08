@@ -182,10 +182,11 @@ pub fn run() -> i32 {
             return 1;
         };
 
-        let theme = Theme::load();
+        let settings = Settings::load();
+        let theme = Theme::load(settings.dark);
         let state = State {
             main,
-            settings: Settings::load(),
+            settings,
             theme,
             displays: Vec::new(),
             autostart: settings::autostart_enabled(),
@@ -676,9 +677,10 @@ pub fn apply_tray_icon() {
     update_tray_icon(IconUpdate::IfChanged);
 }
 
-fn apply_theme() {
+/// Reloads the colours (the Dark mode setting, the taskbar mode or the accent changed) and repaints.
+pub fn apply_theme() {
     let (fly, osd, theme) = with(|s| {
-        s.theme = Theme::load();
+        s.theme = Theme::load(s.settings.dark);
         (s.fly.hwnd, s.osd.hwnd, s.theme)
     });
     gfx::style_popup(fly, theme.dark, theme.border);
@@ -687,7 +689,7 @@ fn apply_theme() {
     flyout::redraw();
 }
 
-/// Uses the dark or light context-menu style to match the app mode.
+/// Uses the dark or light context-menu style to match the flyout.
 fn set_menu_theme(dark: bool) {
     // uxtheme ordinals 135 (SetPreferredAppMode) and 136 (FlushMenuThemes); stable since 1903.
     type SetPreferredAppMode = unsafe extern "system" fn(i32) -> i32;

@@ -26,7 +26,7 @@ That one file is the whole app. There is no installer and nothing else to downlo
   tools. Most people never need it.
 - **Very small footprint:** about 340 KB on disk with no dependencies, a working set under 1 MB when idle, and no polling. See [Performance](#performance).
 
-Windows 11 only. Its windows follow your Windows *app mode* (light or dark) and accent colour, and the tray icon follows the taskbar.
+Windows 11 only. Dark by default, with a light option in Settings, using your Windows accent colour. The tray icon always matches the taskbar.
 
 ---
 
@@ -115,6 +115,9 @@ If HDR is switched on or off, or a monitor is plugged in or removed, the list up
 
 Open it with the gear in the flyout, or right-click the tray icon and choose **Settings**.
 
+- **Dark mode:** dark (the default) or light flyout, settings page, indicator and menu. This is
+  the app's own switch, separate from Windows' light/dark settings (which can differ between
+  the taskbar and apps). The tray icon always matches the taskbar so it stays visible.
 - **Shortcuts:** click a field and press the new combination.
   <kbd>Esc</kbd> cancels and <kbd>Backspace</kbd> clears. A shortcut shown in red is already taken
   by another app.
