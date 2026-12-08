@@ -1,0 +1,62 @@
+[package]
+name = "display-control"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A tiny Windows 11 tray app for display brightness: HDR SDR-content brightness, DDC/CI monitors and built-in panels, with global hotkeys."
+license = "MIT"
+repository = "https://github.com/RZ3M/DisplayControl"
+readme = "README.md"
+keywords = ["windows", "brightness", "hdr", "ddc-ci", "tray"]
+publish = false
+
+[lib]
+name = "display_control"
+path = "src/lib.rs"
+
+# The tray app (GUI subsystem, no console window).
+[[bin]]
+name = "DisplayControl"
+path = "src/main.rs"
+
+# Optional command-line companion (console subsystem) for scripting.
+[[bin]]
+name = "dcctl"
+path = "src/bin/dcctl.rs"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Devices_Display",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_System_Rpc",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_Wmi",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+opt-level = "s"     # small and still fast; the app does very little work
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
