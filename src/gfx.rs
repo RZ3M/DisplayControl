@@ -30,6 +30,7 @@ pub const GLYPH_BACK: char = '\u{E72B}';
 pub const GLYPH_MINUS: char = '\u{E738}';
 pub const GLYPH_PLUS: char = '\u{E710}';
 pub const GLYPH_POWER: char = '\u{E7E8}';
+pub const GLYPH_NIGHT: char = '\u{F08C}';
 
 const ICON_FONT: PCWSTR = w!("Segoe Fluent Icons");
 const TEXT_FONT: PCWSTR = w!("Segoe UI Variable Text");

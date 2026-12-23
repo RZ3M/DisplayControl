@@ -24,7 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     RegisterWindowMessageW, SM_CXSMICON, SM_MENUDROPALIGNMENT, SW_SHOWNORMAL, SetForegroundWindow, SetMenuDefaultItem,
     SetTimer, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON,
     TrackPopupMenuEx, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE, WM_NULL, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER,
+    WM_DISPLAYCHANGE, WM_HOTKEY, WM_INPUT, WM_MBUTTONUP, WM_MOUSEMOVE, WM_NULL, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER,
     WNDCLASSEXW, WNDPROC, WS_POPUP,
 };
 use windows::core::{PCSTR, PCWSTR, w};
@@ -33,6 +33,7 @@ use crate::display::{self, Backend, Display, Status};
 use crate::flyout::{self, Flyout, Page};
 use crate::gfx::{self, GLYPH_BRIGHTNESS};
 use crate::keys::{self, BrightnessKey};
+use crate::nightlight;
 use crate::osd::{self, Osd};
 use crate::settings::{self, Hotkey, Settings};
 use crate::theme::{Rgb, Theme};
@@ -82,6 +83,8 @@ pub struct State {
     pub theme: Theme,
     pub displays: Vec<Display>,
     pub autostart: bool,
+    /// Windows Night light, as of the last time the flyout opened or we toggled it.
+    pub night_light: bool,
     /// Whether each shortcut could be registered (false: another app owns it).
     pub hotkey_ok: [bool; 2],
     pub fly: Flyout,
@@ -190,6 +193,7 @@ pub fn run() -> i32 {
             theme,
             displays: Vec::new(),
             autostart: settings::autostart_enabled(),
+            night_light: false,
             hotkey_ok: [true; 2],
             fly: Flyout::create(hinst, &theme),
             osd: Osd::create(hinst, &theme),
@@ -337,6 +341,7 @@ fn on_tray(hwnd: HWND, event: u32, wp: WPARAM) {
             let y = ((wp.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
             show_menu(x, y);
         }
+        WM_MBUTTONUP => toggle_night_light(),
         WM_MOUSEMOVE => {
             let wanted = with(|s| s.settings.tray_scroll);
             if wanted && !tray::hovering() && tray::begin_hover(hwnd) {
@@ -601,7 +606,11 @@ fn on_tray_wheel(delta: i32) {
 /// to Explorer on every brightness step (and lagged behind while scrolling). The flyout
 /// and the on-screen indicator show the value instead.
 fn tray_tip(scroll: bool) -> &'static str {
-    if scroll { "DisplayControl\nClick or scroll to change brightness" } else { "DisplayControl\nClick to change brightness" }
+    if scroll {
+        "DisplayControl\nClick or scroll to change brightness\nMiddle-click for Night light"
+    } else {
+        "DisplayControl\nClick to change brightness\nMiddle-click for Night light"
+    }
 }
 
 /// Re-applies the tooltip after the "Scroll on the tray icon" setting changed.
@@ -713,6 +722,8 @@ fn show_menu(x: i32, y: i32) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
         let _ = AppendMenuW(menu, MF_STRING, 1, w!("Brightness"));
+        let night = if nightlight::get() == Some(true) { MF_CHECKED } else { MF_UNCHECKED };
+        let _ = AppendMenuW(menu, MF_STRING | night, 6, w!("Night light"));
         let _ = AppendMenuW(menu, MF_STRING, 2, w!("Settings"));
         let _ = AppendMenuW(menu, MF_STRING, 3, w!("Display settings"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
@@ -735,6 +746,7 @@ fn show_menu(x: i32, y: i32) {
             3 => open_display_settings(),
             4 => toggle_autostart(),
             5 => quit(),
+            6 => toggle_night_light(),
             _ => {}
         }
     }
@@ -765,8 +777,24 @@ pub fn toggle_autostart() {
 }
 
 pub fn open_display_settings() {
+    open_uri(w!("ms-settings:display"));
+}
+
+fn open_uri(uri: PCWSTR) {
     unsafe {
-        ShellExecuteW(None, w!("open"), w!("ms-settings:display"), None, None, SW_SHOWNORMAL);
+        ShellExecuteW(None, w!("open"), uri, None, None, SW_SHOWNORMAL);
+    }
+}
+
+/// Switches Windows Night light on or off. If Windows has no state for it yet (it was never
+/// used on this PC), opens its settings page instead, where it can be turned on once.
+pub fn toggle_night_light() {
+    match nightlight::toggle() {
+        Some(on) => with(|s| {
+            s.night_light = on;
+            s.fly.invalidate();
+        }),
+        None => open_uri(w!("ms-settings:nightlight")),
     }
 }
 

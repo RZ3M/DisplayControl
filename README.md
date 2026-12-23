@@ -22,6 +22,7 @@ That one file is the whole app. There is no installer and nothing else to downlo
 - **Global shortcuts** default to <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd>, and you can rebind them.
 - **Scroll on the tray icon** to change brightness without opening anything, and optionally
   **show the brightness number on the icon** itself.
+- **Night light:** middle-click the tray icon to turn it on or off, or use the switch in the flyout.
 - **Optional command-line tool** (`dcctl.exe`) for scripts, AutoHotkey, Stream Deck and similar
   tools. Most people never need it.
 - **Very small footprint:** about 340 KB on disk with no dependencies, a working set under 1 MB when idle, and no polling. See [Performance](#performance).
@@ -94,7 +95,8 @@ It runs as a normal user, with no administrator rights and no services or driver
 | <kbd>Tab</kbd> in the flyout | Focus the next display |
 | <kbd>Esc</kbd>, or click elsewhere | Close the flyout |
 | Scroll the mouse wheel **on the tray icon** | One step per notch on the same displays as the shortcuts, with the on-screen indicator |
-| Right-click the tray icon | Menu: Brightness, Settings, Display settings, Start with Windows, Exit |
+| Middle-click the tray icon | Turn Windows Night light on or off |
+| Right-click the tray icon | Menu: Brightness, Night light, Settings, Display settings, Start with Windows, Exit |
 
 "One step" is the **Step size** from Settings, so the shortcuts, brightness keys and mouse wheel all
 move by the same amount. The arrow keys in the flyout always move by 1 for fine adjustment.
@@ -243,6 +245,15 @@ These use WMI `root\WMI`: `WmiMonitorBrightness` to read and
 slider uses. If a built-in panel doesn't support it but is in HDR mode, SDR content brightness is
 used instead.
 
+### Night light
+
+Windows has no public API for Night light. Its on/off state is one flag in an **undocumented**
+registry value under `HKCU\...\CloudStore` (`windows.data.bluelightreduction.bluelightreductionstate`),
+and Windows applies a change to it immediately. DisplayControl flips that flag, so Quick Settings and
+the Settings app stay in sync, and your strength and schedule aren't touched. If the value is missing
+(Night light has never been used on the PC) or isn't in the expected format, nothing is written and
+the Night light settings page opens instead.
+
 ### Display identity
 
 Displays come from `QueryDisplayConfig` (active paths). Each one is named with its EDID friendly
@@ -315,6 +326,7 @@ you want to change the icon.
 | `src/display.rs` | Display enumeration, HDR detection, SDR white level get/set |
 | `src/ddc.rs` | DDC/CI (VCP 0x10) through dxva2 |
 | `src/wmi.rs` | Built-in panel brightness through WMI |
+| `src/nightlight.rs` | Windows Night light on/off |
 | `src/worker.rs` | Background thread for the slow (DDC/CI, WMI) backends |
 | `src/keys.rs` | Brightness keys (Raw Input HID), shortcut recording, key names |
 | `src/tray.rs` | Notification-area icon and the hover-only scroll hook |

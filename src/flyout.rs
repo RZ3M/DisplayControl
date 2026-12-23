@@ -1,6 +1,6 @@
 //! The flyout that opens from the tray icon, styled like Windows 11 Quick Settings.
 //!
-//! * Main page: one slider per display (drag, click, mouse wheel, arrow keys).
+//! * Main page: one slider per display (drag, click, mouse wheel, arrow keys) and Night light.
 //! * Settings page: shortcuts (click a field, then press the new combination), step
 //!   size and toggles.
 //!
@@ -27,10 +27,11 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 use crate::app::{self, State, with};
 use crate::display::{Backend, Display, Status};
 use crate::gfx::{
-    self, Canvas, Font, Fonts, GLYPH_BACK, GLYPH_BRIGHTNESS, GLYPH_MINUS, GLYPH_MONITOR, GLYPH_PLUS, GLYPH_POWER,
-    GLYPH_SETTINGS, LINE, LINE_CENTER,
+    self, Canvas, Font, Fonts, GLYPH_BACK, GLYPH_BRIGHTNESS, GLYPH_MINUS, GLYPH_MONITOR, GLYPH_NIGHT, GLYPH_PLUS,
+    GLYPH_POWER, GLYPH_SETTINGS, LINE, LINE_CENTER,
 };
 use crate::keys::{self, VK_BACK, VK_DELETE, VK_ESCAPE};
+use crate::nightlight;
 use crate::settings::{self, Hotkey};
 use crate::theme::{Rgb, Theme};
 use crate::tray;
@@ -169,6 +170,7 @@ pub fn show(page: Page) {
     let placed = with(|s| {
         app::refresh_displays(s);
         s.autostart = settings::autostart_enabled();
+        s.night_light = nightlight::get() == Some(true);
         let pt = anchor.map_or(cursor, |r| POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
         let (mon, work) = unsafe {
             let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
@@ -568,6 +570,7 @@ enum Action {
     TrayIcon,
     Theme,
     Autostart,
+    NightLight,
     Quit,
 }
 
@@ -628,6 +631,7 @@ fn activate(s: &mut State, h: Hit) -> Action {
             st.save();
             Action::Theme
         }
+        Hit::Toggle(7) => Action::NightLight,
         Hit::Quit => Action::Quit,
         _ => Action::None,
     }
@@ -670,6 +674,7 @@ fn perform(action: Action) {
             app::toggle_autostart();
             redraw();
         }
+        Action::NightLight => app::toggle_night_light(), // also repaints the flyout
         Action::Quit => {
             hide();
             app::quit();
@@ -788,7 +793,12 @@ fn build_main(p: &mut Painter, s: &State) -> f32 {
         y = top + 36.0 + 10.0;
     }
 
-    footer(p, s, y + 2.0, false)
+    let top = y;
+    toggle_row(p, f, 7, "", s.night_light, &mut y);
+    p.glyph(Font::Icon, GLYPH_NIGHT, PAD - 2.0, top, PAD + 22.0, top + 40.0, t.text);
+    p.text(Font::Body, "Night light", PAD + 34.0, top, W - PAD - 56.0, top + 40.0, t.text, LINE);
+
+    footer(p, s, y + 6.0, false)
 }
 
 fn build_settings(p: &mut Painter, s: &State) -> f32 {

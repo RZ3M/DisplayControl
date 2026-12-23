@@ -14,6 +14,7 @@ pub mod display;
 pub mod flyout;
 pub mod gfx;
 pub mod keys;
+pub mod nightlight;
 pub mod osd;
 pub mod settings;
 pub mod theme;
